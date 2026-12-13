@@ -85,8 +85,17 @@ def build_prediction_records(
     league_thresholds: dict[str, float],
     run_id: str,
     model_commit: str,
+    pinnacle_confirmation_margin: float | None = None,
 ) -> pd.DataFrame:
-    """Build one immutable prediction-time record for each fixture and outcome."""
+    """Build one immutable prediction-time record for each fixture and outcome.
+
+    ``pinnacle_confirmation_margin``: when set, ``is_value_bet`` additionally
+    requires the live Pinnacle fair probability to exceed the Bet365 fair
+    probability by more than this margin -- the same confirmation filter
+    ``main.py:_build_prediction_rows`` applies to what is actually bet live.
+    Left as ``None`` (default) this is a no-op, matching the pre-existing
+    behaviour for any caller that doesn't pass it.
+    """
     fetched_at = pd.Timestamp(fetched_at)
     if fetched_at.tzinfo is None:
         raise ValueError("fetched_at must be a timezone-aware UTC timestamp")
@@ -119,12 +128,33 @@ def build_prediction_records(
         fixture_overround = total_implied - 1.0
         applied_threshold = float(league_thresholds.get(league, threshold))
 
+        pinnacle_fair = None
+        if pinnacle_confirmation_margin is not None:
+            psh, psd, psa = fixture.get("PSH"), fixture.get("PSD"), fixture.get("PSA")
+            if (
+                psh is not None and psd is not None and psa is not None
+                and not (pd.isna(psh) or pd.isna(psd) or pd.isna(psa))
+            ):
+                pinnacle_raw = {
+                    "H": 1.0 / float(psh),
+                    "D": 1.0 / float(psd),
+                    "A": 1.0 / float(psa),
+                }
+                pinnacle_total = sum(pinnacle_raw.values())
+                pinnacle_fair = {o: pinnacle_raw[o] / pinnacle_total for o in pinnacle_raw}
+
         for outcome in _OUTCOMES:
             model_probability = float(y_proba[fixture_position, class_positions[outcome]])
             fair_probability = (1.0 / b365_odds[outcome]) / total_implied
             edge = model_probability - fair_probability
             captured_best_odds, captured_best_bookmaker = _captured_best_price(
                 fixture, outcome, b365_odds[outcome]
+            )
+            pinnacle_confirmed = (
+                pinnacle_fair is not None
+                and pinnacle_fair[outcome] > fair_probability + pinnacle_confirmation_margin
+                if pinnacle_confirmation_margin is not None
+                else True
             )
             records.append(
                 {
@@ -146,7 +176,7 @@ def build_prediction_records(
                     "captured_best_bookmaker": captured_best_bookmaker,
                     "edge": edge,
                     "applied_threshold": applied_threshold,
-                    "is_value_bet": is_execution_eligible(
+                    "is_value_bet": pinnacle_confirmed and is_execution_eligible(
                         edge=edge,
                         threshold=applied_threshold,
                         b365_odds=b365_odds[outcome],
@@ -374,6 +404,26 @@ def _utc_timestamp(value, field_name: str) -> pd.Timestamp:
 
 
 def _result_file_price(result: pd.Series, outcome: str) -> float:
+    """Return the best available closing-line proxy for this outcome.
+
+    Prefers Pinnacle's own closing price (``PSC*``) -- the standard CLV
+    reference and genuinely later than anything captured at prediction time.
+    Falls back to the ``CustomMax*``/``B365*`` opening-price columns only
+    when PSC is missing, which previously made this function compare the
+    captured opening price to itself (closing_line_value was then always
+    exactly 0 whenever CustomMax/B365 hadn't moved between fetch and
+    settlement, which is the common case for football-data.co.uk's own
+    columns).
+    """
+    pinnacle_close = result.get(f"PSC{outcome}")
+    if pinnacle_close is not None and not pd.isna(pinnacle_close):
+        try:
+            pinnacle_close_price = float(pinnacle_close)
+        except (TypeError, ValueError):
+            pinnacle_close_price = float("nan")
+        if pinnacle_close_price > 0:
+            return pinnacle_close_price
+
     custom_odds = result.get(f"CustomMax{outcome}")
     if custom_odds is not None and not pd.isna(custom_odds):
         try:

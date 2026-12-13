@@ -111,6 +111,67 @@ def test_build_prediction_records_maps_reordered_classes_to_canonical_outcomes()
     }
 
 
+def test_build_prediction_records_applies_pinnacle_confirmation_margin():
+    """is_value_bet must reflect the same Pinnacle veto main.py applies live.
+
+    Regression test: the shadow ledger's is_value_bet previously ignored the
+    Pinnacle-confirmation filter entirely, so it measured a strictly looser
+    (and separately-shown-worse) strategy than what main.py actually bets.
+    """
+    fixtures = _fixture_features()
+    fixtures["PSH"] = 2.0  # Pinnacle fair prob for H == Bet365 fair prob for H -> no edge to confirm
+    fixtures["PSD"] = 3.5
+    fixtures["PSA"] = 4.0
+
+    unconfirmed = build_prediction_records(
+        fixture_features=fixtures,
+        y_proba=np.array([[0.20, 0.25, 0.55]]),
+        classes=["A", "D", "H"],
+        fetched_at=pd.Timestamp("2026-08-04T06:00:00Z"),
+        threshold=0.03,
+        league_thresholds={"E0": 0.04},
+        run_id="run-1",
+        model_commit="abc123",
+        pinnacle_confirmation_margin=0.015,
+    )
+    # Identical PSH/B365H -> fair probabilities match exactly -> Pinnacle does not
+    # confirm (no margin of agreement), so H must be vetoed even though its edge
+    # alone clears the threshold.
+    assert bool(unconfirmed.loc[unconfirmed.outcome == "H", "is_value_bet"].item()) is False
+
+    # Without a margin passed, behaviour is unchanged from before this filter existed.
+    baseline = build_prediction_records(
+        fixture_features=fixtures,
+        y_proba=np.array([[0.20, 0.25, 0.55]]),
+        classes=["A", "D", "H"],
+        fetched_at=pd.Timestamp("2026-08-04T06:00:00Z"),
+        threshold=0.03,
+        league_thresholds={"E0": 0.04},
+        run_id="run-1",
+        model_commit="abc123",
+    )
+    assert bool(baseline.loc[baseline.outcome == "H", "is_value_bet"].item()) is True
+
+    # A Pinnacle price that prices H shorter (higher fair prob) than Bet365 by
+    # more than the margin confirms the edge instead of vetoing it.
+    confirmed_fixtures = _fixture_features()
+    confirmed_fixtures["PSH"] = 1.70
+    confirmed_fixtures["PSD"] = 4.5
+    confirmed_fixtures["PSA"] = 6.0
+    confirmed = build_prediction_records(
+        fixture_features=confirmed_fixtures,
+        y_proba=np.array([[0.20, 0.25, 0.55]]),
+        classes=["A", "D", "H"],
+        fetched_at=pd.Timestamp("2026-08-04T06:00:00Z"),
+        threshold=0.03,
+        league_thresholds={"E0": 0.04},
+        run_id="run-1",
+        model_commit="abc123",
+        pinnacle_confirmation_margin=0.015,
+    )
+    assert bool(confirmed.loc[confirmed.outcome == "H", "is_value_bet"].item()) is True
+
+
 def test_build_prediction_records_excludes_non_production_leagues():
     """Persisting an excluded league would expand the monitor beyond production scope."""
     fixtures = _fixture_features().assign(league="D1")
@@ -381,6 +442,29 @@ def test_build_settlements_uses_captured_profit_and_result_file_closing_proxy():
     home = settlements[settlements.outcome == "H"].iloc[0]
     assert home.profit == pytest.approx(1.0)
     assert home.closing_line_value == pytest.approx(2.0 / 1.8 - 1.0)
+
+
+def test_build_settlements_prefers_pinnacle_closing_price_for_clv():
+    """CLV must compare against a genuinely later price, not the opening price again.
+
+    Regression test: _result_file_price previously fell straight to
+    CustomMax*/B365* -- the same opening-price columns the captured price was
+    read from at fetch time -- which made closing_line_value compare the
+    captured price to itself (always ~0) whenever those columns hadn't moved.
+    """
+    results = _completed_result(ftr="H", custom_max_h=1.80)
+    results["PSCH"] = 1.95
+
+    settlements = build_settlement_records(
+        predictions=_prediction_rows(),
+        settlements=pd.DataFrame(columns=SETTLEMENT_COLUMNS),
+        results=results,
+        settled_at=pd.Timestamp("2026-08-12T06:00:00Z"),
+    )
+
+    home = settlements[settlements.outcome == "H"].iloc[0]
+    assert home.result_file_best_odds == pytest.approx(1.95)
+    assert home.closing_line_value == pytest.approx(2.0 / 1.95 - 1.0)
 
 
 def test_build_settlements_leaves_predictions_without_completed_results_pending():

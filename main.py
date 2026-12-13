@@ -270,6 +270,7 @@ def _record_shadow_predictions(
         league_thresholds=league_thresholds or {},
         run_id=_shadow_run_id(fetched_at),
         model_commit=_shadow_model_commit(),
+        pinnacle_confirmation_margin=DEFAULT_PINNACLE_CONFIRMATION_MARGIN,
     )
     return append_ledger(records, PREDICTIONS_PATH, "prediction_id")
 
