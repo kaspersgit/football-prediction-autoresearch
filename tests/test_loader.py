@@ -103,6 +103,38 @@ def test_load_all_data_combines_historical_archive_and_raw_cache(tmp_path, monke
     assert sorted(df["season"]) == ["1314", "2627"]
 
 
+def test_load_all_data_prefers_historical_archive_over_raw_for_the_same_season(
+    tmp_path, monkeypatch
+):
+    """A season archived into data/historical must not also be read from data/raw.
+
+    Regression test: archive_finished_seasons() moves a finished season into the
+    committed historical archive without necessarily deleting the matching
+    data/raw/<league>_<season>.csv file first, and _iter_season_files() previously
+    concatenated both unconditionally -- silently doubling every row of any season
+    present in both locations (132 duplicated (league, season) keys found locally).
+    """
+    _isolate(monkeypatch, tmp_path)
+    historical_dir = tmp_path / "historical" / "E0"
+    historical_dir.mkdir(parents=True)
+    (historical_dir / "2425.csv").write_text(
+        "Date,HomeTeam,AwayTeam,FTHG,FTAG,FTR,B365H,B365D,B365A\n"
+        "12/08/2024,Arsenal,Forest,2,1,H,1.8,3.5,5.0\n"
+    )
+    # Same (league, season) still present under data/raw -- must be ignored.
+    (tmp_path / "E0_2425.csv").write_text(
+        "Date,HomeTeam,AwayTeam,FTHG,FTAG,FTR,B365H,B365D,B365A\n"
+        "12/08/2024,Arsenal,Forest,2,1,H,1.8,3.5,5.0\n"
+        "19/08/2024,Chelsea,Fulham,0,0,D,2.0,3.3,3.6\n"
+    )
+
+    df = load_all_data()
+
+    assert len(df) == 1
+    assert df["season"].tolist() == ["2425"]
+    assert not df.duplicated(subset=["Date", "HomeTeam", "AwayTeam", "league", "season"]).any()
+
+
 def test_load_fixtures_drops_games_before_today(tmp_path, monkeypatch):
     """football-data.co.uk's fixtures.csv isn't pruned the instant a match kicks
     off, so a fixture dated before `now` must not survive -- otherwise it reaches

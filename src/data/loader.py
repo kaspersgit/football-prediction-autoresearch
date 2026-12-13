@@ -63,21 +63,32 @@ def _parse_filename(path: Path) -> tuple[str, str]:
 
 
 def _iter_season_files() -> list[tuple[Path, str, str]]:
-    """Return (path, league, season) for every tracked season file.
+    """Return (path, league, season) for every tracked season file, one per
+    (league, season).
 
     Finished seasons live under data/historical/<league>/<season>.csv (committed,
     immutable); the current and previous season are instead refreshed at runtime
-    into data/raw/<league>_<season>.csv by update_current_season().
+    into data/raw/<league>_<season>.csv by update_current_season(). A season gets
+    archived into data/historical (see archive_finished_seasons()) without its
+    data/raw file necessarily being deleted first, so a raw file can still be
+    sitting on disk for a season that historical now also has -- in that case
+    historical is authoritative (committed, immutable) and the raw file must be
+    skipped, not appended: both sources were otherwise concatenated unconditionally,
+    silently doubling every row of any season present in both (confirmed locally:
+    132 duplicated (league, season) keys, ~48% of all loaded rows).
     """
     files = [
         (path, league_dir.name, path.stem)
         for league_dir in sorted(p for p in HISTORICAL_DIR.glob("*") if p.is_dir())
         for path in sorted(league_dir.glob("*.csv"))
     ]
+    historical_keys = {(league, season) for _, league, season in files}
     for path in sorted(RAW_DIR.glob("*.csv")):
         if path.stem == "fixtures":
             continue
         league, season = _parse_filename(path)
+        if (league, season) in historical_keys:
+            continue
         files.append((path, league, season))
     return files
 
