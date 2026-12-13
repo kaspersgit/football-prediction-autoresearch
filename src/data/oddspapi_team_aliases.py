@@ -38,9 +38,13 @@ ODDSPAPI_TEAM_ALIASES: dict[str, dict[str, str]] = {
         "Nottingham Forest": "Nott'm Forest",
         "Sunderland AFC": "Sunderland",
         "Tottenham Hotspur": "Tottenham",
+        # Added 2026-12-13: Coventry City and Hull City were promoted into this
+        # season's E0 (confirmed in data/raw/E0_2627.csv as "Coventry"/"Hull") —
+        # the prior comment here claiming they weren't in E0 was stale and had
+        # been silently vetoing live Pinnacle odds for both fixtures every week.
+        "Coventry City": "Coventry",
+        "Hull City": "Hull",
     },
-    # Coventry City, Hull City not in football-data's current E0 season (Championship) —
-    # no alias needed unless/until promoted.
     "D1": {
         "Bayer Leverkusen": "Leverkusen",
         "Borussia Dortmund": "Dortmund",
@@ -141,9 +145,14 @@ ODDSPAPI_TEAM_ALIASES: dict[str, dict[str, str]] = {
         "SL Benfica": "Benfica",
         "Sporting CP": "Sp Lisbon",
         "Vitoria SC Guimaraes": "Guimaraes",
+        # Added 2026-12-13: confirmed against data/raw/P1_2627.csv ("Academico
+        # Viseu", "Alverca", "Arouca Maritimo") — these three were previously
+        # left out as "not matched with confidence" and were silently vetoing
+        # live Pinnacle odds for every fixture involving them.
+        "Academico de Viseu FC": "Academico Viseu",
+        "FC Alverca SAD": "Alverca",
+        "Maritimo Madeira": "Maritimo",
     },
-    # Academico de Viseu FC, FC Alverca SAD, Maritimo Madeira not matched with
-    # confidence — re-diff before relying on these.
     "G1": {
         "AE Kifisia FC": "Kifisia",
         "AEK Athens": "AEK",
