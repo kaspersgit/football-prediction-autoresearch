@@ -86,3 +86,29 @@ def test_missing_league_gets_default():
         data, leagues=["E0", "G1"], grid=[0.0, 0.02], default_threshold=0.0
     )
     assert result["G1"] == 0.0
+
+
+def test_pinnacle_confirmation_margin_is_applied_during_calibration():
+    """Thresholds must be calibrated on the same Pinnacle-confirmed population
+    they are later applied to, not a looser unfiltered population.
+
+    Regression test: select_league_thresholds previously had no
+    pinnacle_confirmation_margin parameter at all, so a threshold could be
+    calibrated on up to ~4x more bets than the Pinnacle-confirmed set it then
+    governed live. _make_season_data() sets PSCH/PSCD/PSCA identical to
+    B365H/D/A, so every bet is unconfirmed under any positive margin -- with
+    the margin applied, no threshold should meet min_bets and the league must
+    fall back to the default.
+    """
+    data = [_make_season_data(100, "E0", edge=0.03)]
+
+    without_margin = select_league_thresholds(
+        data, leagues=["E0"], grid=[0.0, 0.02], min_bets=20, default_threshold=0.0,
+    )
+    assert without_margin["E0"] == 0.0  # same as before: 100 bets qualify
+
+    with_margin = select_league_thresholds(
+        data, leagues=["E0"], grid=[0.0, 0.02], min_bets=20, default_threshold=0.05,
+        pinnacle_confirmation_margin=0.015,
+    )
+    assert with_margin["E0"] == 0.05  # every bet vetoed -> falls back to default

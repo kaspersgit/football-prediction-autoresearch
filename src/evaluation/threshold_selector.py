@@ -13,6 +13,9 @@ def select_league_thresholds(
     max_odds: float = float("inf"),
     max_overround: float = float("inf"),
     max_edge: float = float("inf"),
+    pinnacle_confirmation_margin: float | None = None,
+    pinnacle_odds_cols: tuple[str, str, str] = ("PSCH", "PSCD", "PSCA"),
+    pinnacle_veto: bool = True,
 ) -> dict[str, float]:
     """
     For each league, sweep `grid` thresholds on accumulated prior-season OOS data
@@ -30,6 +33,13 @@ def select_league_thresholds(
         eval_df  — DataFrame with y_true, B365H/D/A, Date, league, season columns
         y_proba  — ndarray shape (n_rows, n_classes), row-aligned to eval_df
         classes  — ndarray of class labels (e.g. ['A','D','H'])
+
+    pinnacle_confirmation_margin/pinnacle_odds_cols/pinnacle_veto: forwarded to
+    compute_value_betting_results exactly as the caller applies them when actually
+    placing bets. Left at the defaults (margin=None) this is a no-op, matching the
+    prior behaviour. Passing the live margin here matters: without it, a threshold
+    is calibrated on a population up to ~4x larger than -- and structurally
+    different from -- the Pinnacle-confirmed population it then gets applied to.
     """
     if not prior_season_data:
         return {lg: default_threshold for lg in leagues}
@@ -64,6 +74,9 @@ def select_league_thresholds(
                 max_odds=max_odds,
                 max_overround=max_overround,
                 max_edge=max_edge,
+                pinnacle_confirmation_margin=pinnacle_confirmation_margin,
+                pinnacle_odds_cols=pinnacle_odds_cols,
+                pinnacle_veto=pinnacle_veto,
             )
             n = len(bets)
             if n < min_bets:

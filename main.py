@@ -862,6 +862,8 @@ def _run_backtest():
                     max_odds=max_odds,
                     max_overround=DEFAULT_MAX_OVERROUND,
                     max_edge=max_edge,
+                    pinnacle_confirmation_margin=pinnacle_margin,
+                    pinnacle_odds_cols=pinnacle_odds_cols,
                 )
 
             leagues_in_season = set(sr["eval_df"]["league"].unique())
@@ -1088,6 +1090,7 @@ def _run_pinnacle_margin_sweep() -> None:
                 tmap = select_league_thresholds(
                     prior, leagues=SUPPORTED_LEAGUES, grid=_THRESHOLD_GRID,
                     max_odds=max_odds, max_overround=DEFAULT_MAX_OVERROUND, max_edge=max_edge,
+                    pinnacle_confirmation_margin=margin, pinnacle_odds_cols=pinnacle_odds_cols,
                 )
             present = set(sr["eval_df"]["league"].unique())
             for lg in SUPPORTED_LEAGUES:
